@@ -1,4 +1,4 @@
-export type ToolType =  'select' | 'rect' | 'text' | 'image';
+export type ToolType = 'pan' | 'select' | 'rect' | 'text' | 'image';
 
 export interface BaseShape {
     x: number;
@@ -7,6 +7,7 @@ export interface BaseShape {
     scaleY: number;
     rotation: number;
     draggable: boolean;
+    keepAspect: boolean;
 }
 
 export interface RectShapeProps extends BaseShape {

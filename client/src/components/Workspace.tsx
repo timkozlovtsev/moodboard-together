@@ -1,11 +1,10 @@
 import { usePeer } from '../context/PeerContext';
-import { Board } from './Board';
+import { Board, type StageState } from './Board';
 import { useYjs } from '../context/YjsContext';
 import type { ShapeConfig, ToolType } from '../types';
 import { RoomControlPanel } from './RoomControlPanel';
 import { Toolbar } from './Toolbar';
 import { useEffect, useMemo, useState } from 'react';
-import type { KonvaEventObject } from 'konva/lib/Node';
 
 export const WorkSpace = () => {
   const peer = usePeer();
@@ -61,6 +60,7 @@ export const WorkSpace = () => {
       src: url,
       rotation: 0,
       draggable: true,
+      keepAspect: true
     };
     shapesMap.set(newId, newImage);
     setTool('select');
@@ -74,11 +74,18 @@ export const WorkSpace = () => {
     shapesMap.delete(id);
   }
 
-  const handleSelect = (event: MouseEvent, ids: string[]) => {
-    if (event.shiftKey) {
+  const handleSelect = (mode: 'add' | 'toggle' | 'replace', ids: string[]) => {
+    if (mode === 'add') {
       setSelectedIds(prev => [...prev, ...ids]);
-    } else if (event.ctrlKey) {
-      setSelectedIds(prev => prev.filter(i => !ids.includes(i)));
+    }
+    else if (mode === 'toggle') {
+      setSelectedIds(prev => {
+        const duplicates = ids.filter(id => prev.includes(id));
+        return [
+          ...prev.filter(id => !ids.includes(id)),
+          ...ids.filter(id => !duplicates.includes(id))
+        ];
+      });
     } else {
       setSelectedIds(ids);
     }

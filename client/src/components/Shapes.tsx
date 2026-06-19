@@ -9,11 +9,14 @@ interface ShapeComponentProps<T> {
     id: string;
     shapeProps: T;
     isDraggable: boolean;
-    onSelect: (e: KonvaEventObject<MouseEvent>) => void;
+    isEditing: boolean;
+    onMouseDown: (e: KonvaEventObject<MouseEvent>) => void;
+    onMouseUp: (e: KonvaEventObject<MouseEvent>) => void;
+    onDblClick: (e: KonvaEventObject<MouseEvent>) => void;
     onChange: (updatedShape: ShapeConfig) => void;
 }
 
-export const RectShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: ShapeComponentProps<RectShapeProps>) => {
+export const RectShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<RectShapeProps>) => {
     const shapeRef = useRef<Konva.Rect>(null);
 
     return (
@@ -22,7 +25,9 @@ export const RectShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: S
             ref={shapeRef}
             {...shapeProps}
             draggable={isDraggable}
-            onClick={onSelect}
+            onMouseDown={onMouseDown}
+            onMouseUp={onMouseUp}
+            onDblClick={onDblClick}
             onDragEnd={(e: Konva.KonvaEventObject<DragEvent>) => {
                 onChange({
                     ...shapeProps,
@@ -33,17 +38,13 @@ export const RectShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: S
             onTransformEnd={() => {
                 const node = shapeRef.current;
                 if (!node) return;
-                const scaleX = node.scaleX();
-                const scaleY = node.scaleY();
-                node.scaleX(1);
-                node.scaleY(1);
                 onChange({
                     ...shapeProps,
                     x: node.x(),
                     y: node.y(),
                     rotation: node.rotation(),
-                    width: Math.max(5, node.width() * scaleX),
-                    height: Math.max(5, node.height() * scaleY),
+                    scaleX: node.scaleX(),
+                    scaleY: node.scaleY(),
                 });
             }}
         />
@@ -51,7 +52,7 @@ export const RectShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: S
 }
 
 
-export const TextShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: ShapeComponentProps<TextShapeProps>) => {
+export const TextShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<TextShapeProps>) => {
     const shapeRef = useRef<Konva.Text>(null);
 
     return (
@@ -60,21 +61,22 @@ export const TextShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: S
             ref={shapeRef}
             {...shapeProps}
             draggable={isDraggable}
-            onClick={onSelect}
+            onMouseDown={onMouseDown}
+            onMouseUp={onMouseUp}
+            onDblClick={onDblClick}
             onDragEnd={(e: Konva.KonvaEventObject<DragEvent>) => {
                 onChange({ ...shapeProps, x: e.target.x(), y: e.target.y() });
             }}
             onTransformEnd={() => {
                 const node = shapeRef.current;
                 if (!node) return;
-                const scaleX = node.scaleX();
-                node.scaleX(1);
                 onChange({
                     ...shapeProps,
                     x: node.x(),
                     y: node.y(),
                     rotation: node.rotation(),
-                    width: Math.max(10, node.width() * scaleX),
+                    scaleX: node.scaleX(),
+                    scaleY: node.scaleY(),
                 });
             }}
         />
@@ -82,9 +84,9 @@ export const TextShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: S
 }
 
 
-export const ImageShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: ShapeComponentProps<ImageShapeProps>) => {
+export const ImageShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<ImageShapeProps>) => {
     const shapeRef = useRef<Konva.Image>(null);
-    const [image] = useImage(shapeProps.src);
+    const [image] = useImage(shapeProps.base64);
 
     return (
         <Image
@@ -93,24 +95,22 @@ export const ImageShape = ({ id, shapeProps, isDraggable, onSelect, onChange }: 
             {...shapeProps}
             image={image || undefined}
             draggable={isDraggable}
-            onClick={onSelect}
+            onMouseDown={onMouseDown}
+            onMouseUp={onMouseUp}
+            onDblClick={onDblClick}
             onDragEnd={(e: Konva.KonvaEventObject<DragEvent>) => {
                 onChange({ ...shapeProps, x: e.target.x(), y: e.target.y() });
             }}
             onTransformEnd={() => {
                 const node = shapeRef.current;
                 if (!node) return;
-                const scaleX = node.scaleX();
-                const scaleY = node.scaleY();
-                node.scaleX(1);
-                node.scaleY(1);
                 onChange({
                     ...shapeProps,
                     x: node.x(),
                     y: node.y(),
                     rotation: node.rotation(),
-                    width: Math.max(5, node.width() * scaleX),
-                    height: Math.max(5, node.height() * scaleY),
+                    scaleX: node.scaleX(),
+                    scaleY: node.scaleY(),
                 });
             }}
         />

@@ -4,26 +4,32 @@ import Konva from "konva";
 import type { ShapeConfig, ToolType } from "../types";
 import { ImageShape, RectShape, TextShape } from './Shapes';
 
+export interface StageState {
+    scale: number
+    x: number
+    y: number
+    mouseX: number
+    mouseY: number
+}
+
 interface BoardProps {
     width: number
     height: number
     tool: ToolType
+    performTool: (stageState: StageState) => void
     shapes: Record<string, ShapeConfig>
     selectedIds: string[]
     updateShape: (id: string, updatedShape: ShapeConfig) => void
-    selectShapes: (event: MouseEvent, ids: string[]) => void
+    selectShapes: (mode: 'add' | 'toggle' | 'replace', ids: string[]) => void
     deselectAll: () => void
 }
 
-export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, selectShapes, deselectAll }: BoardProps) => {
+export const Board = ({ width, height, tool, performTool, shapes, selectedIds, updateShape, selectShapes, deselectAll }: BoardProps) => {
     const transformerRef = useRef<Konva.Transformer>(null);
     const stageRef = useRef<Konva.Stage>(null);
     const layerRef = useRef<Konva.Layer>(null);
-    const [stageState, setStageState] = useState({
-        scale: 1,
-        x: 0,
-        y: 0,
-    });
+
+    const editingIdRef = useRef<string | null>(null);
 
     const [selectionBox, setSelectionBox] = useState({
         x: 0,
@@ -32,7 +38,7 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
         height: 0
     });
 
-    const isSelecting = useRef(false);
+    const isSelectingRef = useRef(false);
     const isPanningRef = useRef(false);
     const mouseMoveRef = useRef({
         startLocalX: 0,
@@ -45,6 +51,14 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
     useEffect(() => {
         selectionBoxRef.current = selectionBox;
     }, [selectionBox]);
+
+    const [stageState, setStageState] = useState<StageState>({
+        scale: 1,
+        x: 0,
+        y: 0,
+        mouseX: 0,
+        mouseY: 0
+    });
 
     const stageStateRef = useRef(stageState);
     useEffect(() => {
@@ -62,31 +76,60 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
         }
     }, [selectedIds, shapes]);
 
-    const handleMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const handleStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
         e.evt.preventDefault();
 
         const localX = (e.evt.clientX - stageState.x) / stageState.scale;
         const localY = (e.evt.clientY - stageState.y) / stageState.scale;
 
+        if (e.evt.button === 0) {
+            switch (tool) {
+                case 'select':
+                    if (isPanningRef.current) return;
+                    if (e.target === stageRef.current) {
+                        setSelectionBox({ x: localX, y: localY, width: 0, height: 0 });
+                        isSelectingRef.current = true;
+                    }
+                    editingIdRef.current = null;
+                    break;
+                case 'pan':
+                    isPanningRef.current = true;
+                    document.body.style.cursor = 'grabbing';
+                    break;
+                default:
+                    performTool(stageStateRef.current);
+                    break;
+            }
+        } else if (e.evt.button === 1) {
+            if (isSelectingRef.current) return;
+            isPanningRef.current = true;
+            document.body.style.cursor = 'grabbing';
+        } else {
+            return;
+        }
         mouseMoveRef.current = {
             startLocalX: localX,
             startLocalY: localY,
             screenX: e.evt.clientX,
             screenY: e.evt.clientY,
         };
-        if (e.evt.button === 0 && tool === 'select') {
-            if (e.target === stageRef.current) {
-                isSelecting.current = true;
-            }
-        }
-        if (e.evt.button === 1) {
-            isPanningRef.current = true;
-            document.body.style.cursor = 'grabbing';
-        }
+    };
+
+    const handleStageMouseMove = () => {
+        const pointer = stageRef.current?.getPointerPosition();
+        if (!pointer) return;
+        const mouseX = (pointer.x - stageState.x) / stageState.scale;
+        const mouseY = (pointer.y - stageState.y) / stageState.scale;
+        setStageState(prev => ({
+            ...prev,
+            mouseX: mouseX,
+            mouseY: mouseY
+        }))
     };
 
     useEffect(() => {
         const handleGlobalMouseMove = (e: MouseEvent) => {
+            e.preventDefault();
             const deltaX = e.clientX - mouseMoveRef.current.screenX;
             const deltaY = e.clientY - mouseMoveRef.current.screenY;
 
@@ -94,41 +137,24 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
             mouseMoveRef.current.screenY = e.clientY;
 
             if (isPanningRef.current) {
-                setStageState((prev) => ({
+                setStageState(prev => ({
                     ...prev,
                     x: prev.x + deltaX,
                     y: prev.y + deltaY,
                 }));
-            }
-
-            if (tool === 'select') {
-                const currentLocalX = (e.clientX - stageStateRef.current.x) / stageStateRef.current.scale;
-                const currentLocalY = (e.clientY - stageStateRef.current.y) / stageStateRef.current.scale;
-
-                const x = Math.min(mouseMoveRef.current.startLocalX, currentLocalX);
-                const y = Math.min(mouseMoveRef.current.startLocalY, currentLocalY);
-                const width = Math.abs(currentLocalX - mouseMoveRef.current.startLocalX);
-                const height = Math.abs(currentLocalY - mouseMoveRef.current.startLocalY);
-
-                setSelectionBox({ x, y, width, height });
+            } else if (isSelectingRef.current) {
+                select(e);
             }
         };
 
         const handleGlobalMouseUp = (e: MouseEvent) => {
-            if (e.button === 0 && isSelecting.current) {
-                if (stageRef.current && layerRef.current) {
-                    const selected = layerRef.current.find('Shape').filter(n => Konva.Util.haveIntersection(selectionBoxRef.current, n.getClientRect({ relativeTo: stageRef.current || undefined }))
-                    ).map(n => n.id());
-                    console.log(selected)
-
-                    selectShapes(e, [...selected]);
-                }
-                isSelecting.current = false;
+            e.preventDefault();
+            if (isSelectingRef.current) {
+                select(e);
+                isSelectingRef.current = false;
             }
-            if (e.button === 1) {
-                isPanningRef.current = false;
-                document.body.style.cursor = 'default';
-            }
+            isPanningRef.current = false;
+            document.body.style.cursor = 'default';
         };
 
         window.addEventListener('mousemove', handleGlobalMouseMove);
@@ -139,6 +165,27 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
             window.removeEventListener('mouseup', handleGlobalMouseUp);
         };
     }, []);
+
+    const select = (e: MouseEvent) => {
+        const currentLocalX = (e.clientX - stageStateRef.current.x) / stageStateRef.current.scale;
+        const currentLocalY = (e.clientY - stageStateRef.current.y) / stageStateRef.current.scale;
+
+        const x = Math.min(mouseMoveRef.current.startLocalX, currentLocalX);
+        const y = Math.min(mouseMoveRef.current.startLocalY, currentLocalY);
+        const width = Math.abs(currentLocalX - mouseMoveRef.current.startLocalX);
+        const height = Math.abs(currentLocalY - mouseMoveRef.current.startLocalY);
+
+        setSelectionBox({ x, y, width, height });
+
+        if (e.button === 0 && isSelectingRef.current) {
+            if (stageRef.current && layerRef.current) {
+                const selected = layerRef.current.find('Shape').filter(n => Konva.Util.haveIntersection(selectionBoxRef.current, n.getClientRect({ relativeTo: stageRef.current || undefined }))
+                ).map(n => n.id());
+
+                selectShapes(e.shiftKey ? 'add' : 'replace', [...selected]);
+            }
+        }
+    }
 
     const handleWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
         e.evt.preventDefault();
@@ -159,11 +206,12 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
             const maxScale = 20;
             newScale = Math.max(minScale, Math.min(maxScale, newScale));
 
-            setStageState({
+            setStageState(prev => ({
+                ...prev,
                 scale: newScale,
                 x: pointer.x - mousePointTo.x * newScale,
                 y: pointer.y - mousePointTo.y * newScale,
-            });
+            }));
         } else {
             const minSensitivity = 1.3;
             const maxSensitivity = 1.6;
@@ -176,94 +224,129 @@ export const Board = ({ width, height, tool, shapes, selectedIds, updateShape, s
         }
     };
 
-    const handleDblClick = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const handleShapeDblClick = (e: Konva.KonvaEventObject<MouseEvent>, id: string) => {
         e.evt.preventDefault();
+
+        editingIdRef.current = id;
+    };
+
+    const handleShapeMouseDown = (e: Konva.KonvaEventObject<MouseEvent>, id: string) => {
+        if (e.evt.button === 0 && tool === 'select') {
+            const isShift = e.evt.shiftKey;
+            const isAlreadySelected = selectedIds.includes(id);
+
+            if (isShift) {
+                selectShapes('add', [id]);
+            } else if (!isAlreadySelected) {
+                selectShapes('replace', [id]);
+            }
+        }
+    };
+
+    const handleShapeMouseUp = (e: Konva.KonvaEventObject<MouseEvent>, id: string) => {
+        const isShift = e.evt.shiftKey;
+        const isAlreadySelected = selectedIds.includes(id);
+
+        if (!isShift && isAlreadySelected) {
+            //selectShapes('replace', [id]);
+        }
     };
 
     return (
-        <>
-            <Stage
-                ref={stageRef}
-                width={width}
-                height={height}
-                scaleX={stageState.scale}
-                scaleY={stageState.scale}
-                x={stageState.x}
-                y={stageState.y}
-                onWheel={handleWheel}
-                onMouseDown={handleMouseDown}>
-                <Layer
-                    ref={layerRef}>
-                    {Object.entries(shapes).map(([id, shape]) => {
-                        const isDraggable = tool === 'select';
-                        if (shape.type === 'rect') {
-                            return <RectShape
-                                key={id}
-                                id={id}
-                                shapeProps={shape}
-                                isDraggable={isDraggable}
-                                onSelect={(e) => selectShapes(e.evt, [id])}
-                                onChange={updatedShape => updateShape(id, updatedShape)}
-                            />;
-                        }
-                        if (shape.type === 'text') {
-                            return <TextShape
-                                key={id}
-                                id={id}
-                                shapeProps={shape}
-                                isDraggable={isDraggable}
-                                onSelect={(e) => selectShapes(e.evt, [id])}
-                                onChange={updatedShape => updateShape(id, updatedShape)} />;
-                        }
-                        if (shape.type === 'image') {
-                            return <ImageShape
-                                key={id}
-                                id={id}
-                                shapeProps={shape}
-                                isDraggable={isDraggable}
-                                onSelect={(e) => selectShapes(e.evt, [id])}
-                                onChange={updatedShape => updateShape(id, updatedShape)} />;
-                        }
-                    })}
-                </Layer>
-                <Layer>
-                    {tool === 'select' && (
-                        <Transformer
-                            ref={transformerRef}
-                            boundBoxFunc={(oldBox, newBox) => {
-                                const isMultipleSelected = selectedIds.length > 0;
-                                const keepAspect = selectedIds.some(id => shapes[id].type === 'image' || shapes[id].type === 'text');
-                                if (isMultipleSelected || keepAspect) {
-                                    const aspectRatio = oldBox.width / oldBox.height;
+        <Stage
+            ref={stageRef}
+            width={width}
+            height={height}
+            scaleX={stageState.scale}
+            scaleY={stageState.scale}
+            x={stageState.x}
+            y={stageState.y}
+            onWheel={handleWheel}
+            onMouseDown={handleStageMouseDown}
+            onMouseMove={handleStageMouseMove}>
+            <Layer
+                ref={layerRef}>
+                {Object.entries(shapes).map(([id, shape]) => {
+                    const isDraggable = !isPanningRef.current;
+                    const isEditing = editingIdRef.current === id;
+                    if (shape.type === 'rect') {
+                        return <RectShape
+                            key={id}
+                            id={id}
+                            shapeProps={shape}
+                            isDraggable={isDraggable}
+                            isEditing={isEditing}
+                            onMouseDown={(e) => handleShapeMouseDown(e, id)}
+                            onMouseUp={(e) => handleShapeMouseUp(e, id)}
+                            onDblClick={(e) => handleShapeDblClick(e, id)}
+                            onChange={updatedShape => updateShape(id, updatedShape)}
+                        />
+                    }
+                    if (shape.type === 'text') {
+                        return <TextShape
+                            key={id}
+                            id={id}
+                            shapeProps={shape}
+                            isDraggable={isDraggable}
+                            isEditing={isEditing}
+                            onMouseDown={(e) => handleShapeMouseDown(e, id)}
+                            onMouseUp={(e) => handleShapeMouseUp(e, id)}
+                            onDblClick={(e) => handleShapeDblClick(e, id)}
+                            onChange={updatedShape => updateShape(id, updatedShape)}
+                        />
+                    }
+                    if (shape.type === 'image') {
+                        return <ImageShape
+                            key={id}
+                            id={id}
+                            shapeProps={shape}
+                            isDraggable={isDraggable}
+                            isEditing={isEditing}
+                            onMouseDown={(e) => handleShapeMouseDown(e, id)}
+                            onMouseUp={(e) => handleShapeMouseUp(e, id)}
+                            onDblClick={(e) => handleShapeDblClick(e, id)}
+                            onChange={updatedShape => updateShape(id, updatedShape)}
+                        />
+                    }
+                })}
+            </Layer>
+            <Layer>
+                {tool === 'select' && (
+                    <Transformer
+                        ref={transformerRef}
+                        boundBoxFunc={(oldBox, newBox) => {
+                            const isMultipleSelected = selectedIds.length > 1;
+                            const keepAspect = selectedIds.some(id => shapes[id].keepAspect);
+                            if (isMultipleSelected || keepAspect) {
+                                const aspectRatio = oldBox.width / oldBox.height;
 
-                                    const widthChange = Math.abs(newBox.width - oldBox.width);
-                                    const heightChange = Math.abs(newBox.height - oldBox.height);
+                                const widthChange = Math.abs(newBox.width - oldBox.width);
+                                const heightChange = Math.abs(newBox.height - oldBox.height);
 
-                                    if (widthChange > heightChange) {
-                                        newBox.height = newBox.width / aspectRatio;
-                                    } else {
-                                        newBox.width = newBox.height * aspectRatio;
-                                    }
+                                if (widthChange > heightChange) {
+                                    newBox.height = newBox.width / aspectRatio;
+                                } else {
+                                    newBox.width = newBox.height * aspectRatio;
                                 }
-                                return newBox;
-                            }}
-                        />
-                    )}
-                    {isSelecting.current && tool === 'select' && selectionBox.width > 0 && selectionBox.height > 0 && (
-                        <Rect
-                            x={selectionBox.x}
-                            y={selectionBox.y}
-                            width={selectionBox.width}
-                            height={selectionBox.height}
-                            stroke="#0066ff"
-                            strokeWidth={1 / stageState.scale}
-                            fill="rgba(0, 102, 255, 0.1)"
-                            listening={false}
-                            dash={[4, 4]}
-                        />
-                    )}
-                </Layer>
-            </Stage>
-        </>
+                            }
+                            return newBox;
+                        }}
+                    />
+                )}
+                {isSelectingRef.current && tool === 'select' && selectionBox.width > 0 && selectionBox.height > 0 && (
+                    <Rect
+                        x={selectionBox.x}
+                        y={selectionBox.y}
+                        width={selectionBox.width}
+                        height={selectionBox.height}
+                        stroke="#0066ff"
+                        strokeWidth={1 / stageState.scale}
+                        fill="rgba(0, 102, 255, 0.1)"
+                        listening={false}
+                        dash={[4, 4]}
+                    />
+                )}
+            </Layer>
+        </Stage>
     );
 };
