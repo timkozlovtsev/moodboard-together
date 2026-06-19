@@ -4,13 +4,13 @@ import type { ToolType } from '../types';
 interface ToolbarProps {
     currentTool: ToolType;
     setTool: (tool: ToolType) => void;
-    onImageUpload: (url: string, width: number, height: number) => void;
+    onImageUpload: (base64: string, width: number, height: number) => void;
 }
 
 export const Toolbar = ({ currentTool, setTool, onImageUpload }: ToolbarProps) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
 
-    const handleImageClick = (): void => {
+    const handleImageToolClick = (): void => {
         setTool('image');
         if (fileInputRef.current) {
             fileInputRef.current.click();
@@ -20,12 +20,20 @@ export const Toolbar = ({ currentTool, setTool, onImageUpload }: ToolbarProps) =
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>): void => {
         const file = e.target.files?.[0];
         if (file) {
-            const url = URL.createObjectURL(file);
-            const img = new Image();
-            img.src = url;
-            img.onload = () => {
-                onImageUpload(url, img.width, img.height);
+            const reader = new FileReader();
+
+            reader.onload = (event) => {
+                const base64Str = event.target?.result as string;
+                const img = new Image();
+
+                img.onload = () => {
+                    onImageUpload(base64Str, img.width, img.height);
+                };
+
+                img.src = base64Str;
             };
+
+            reader.readAsDataURL(file);
         }
         e.target.value = '';
     };
@@ -42,10 +50,11 @@ export const Toolbar = ({ currentTool, setTool, onImageUpload }: ToolbarProps) =
 
     return (
         <div style={{ display: 'flex', gap: '10px', background: '#f8f9fa', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', alignItems: 'center' }}>
+            <button style={btnStyle('pan')} onClick={() => setTool('pan')}>Панорамирование</button>
             <button style={btnStyle('select')} onClick={() => setTool('select')}>Выделение</button>
             <button style={btnStyle('rect')} onClick={() => setTool('rect')}>Прямоугольник</button>
             <button style={btnStyle('text')} onClick={() => setTool('text')}>Текст</button>
-            <button style={btnStyle('image')} onClick={handleImageClick}>Изображение</button>
+            <button style={btnStyle('image')} onClick={handleImageToolClick}>Изображение</button>
 
             <input
                 type="file"

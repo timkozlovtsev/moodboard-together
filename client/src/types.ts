@@ -21,13 +21,12 @@ export interface TextShapeProps extends BaseShape {
     type: 'text';
     text: string;
     fontSize: number;
-    fill: string;
     width: number;
 }
 
 export interface ImageShapeProps extends BaseShape {
     type: 'image';
-    src: string;
+    base64: string;
     width: number;
     height: number;
 }

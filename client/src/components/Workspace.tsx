@@ -45,19 +45,18 @@ export const WorkSpace = () => {
     peer.actions.approvePendingPeer(peerId);
   }
 
-  const handleImageUpload = (url: string, width: number, height: number): void => {
+  const handleImageUpload = (base64: string, width: number, height: number): void => {
     const newId = crypto.randomUUID();
-    const maxSize = 750;
-    const scaleFactor = Math.min(1, maxSize / Math.max(width, height));
+    const maxSize = 1000;
     const newImage: ShapeConfig = {
       type: 'image',
-      x: 100,
-      y: 100,
-      scaleX: scaleFactor,
-      scaleY: scaleFactor,
-      width: width,
-      height: height,
-      src: url,
+      x: 0,
+      y: 0,
+      scaleX: 1,
+      scaleY: 1,
+      width: Math.min(maxSize, width),
+      height: Math.min(maxSize, height),
+      base64: base64,
       rotation: 0,
       draggable: true,
       keepAspect: true
@@ -65,6 +64,25 @@ export const WorkSpace = () => {
     shapesMap.set(newId, newImage);
     setTool('select');
   };
+
+  const createText = (text: string, x: number, y: number, width: number, scale: number) => {
+    const newId = crypto.randomUUID();
+    const newText: ShapeConfig = {
+      type: 'text',
+      x: x,
+      y: y,
+      scaleX: scale,
+      scaleY: scale,
+      width: width,
+      text: text,
+      fontSize: 60,
+      rotation: 0,
+      draggable: true,
+      keepAspect: true
+    };
+    shapesMap.set(newId, newText);
+    setTool('select');
+  }
 
   const updateShape = (id: string, updatedShape: ShapeConfig) => {
     shapesMap.set(id, updatedShape);
@@ -95,6 +113,14 @@ export const WorkSpace = () => {
     setSelectedIds([]);
   }
 
+  const handlePerformTool = (stageState: StageState) => {
+    switch (tool) {
+      case 'text':
+        createText('example', stageState.mouseX, stageState.mouseY, 1000, 1 / stageState.scale);
+        setTool('select');
+    }
+  }
+
   return (
     <>
       <div style={{ position: 'fixed', top: '0', left: '0', zIndex: '-1' }}>
@@ -102,6 +128,7 @@ export const WorkSpace = () => {
           width={window.innerWidth}
           height={window.innerHeight}
           tool={tool}
+          performTool={handlePerformTool}
           shapes={shapes}
           selectedIds={selectedIds}
           updateShape={updateShape}
