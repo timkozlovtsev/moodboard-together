@@ -21,7 +21,7 @@ export interface TextShapeProps extends BaseShape {
     type: 'text';
     text: string;
     fontSize: number;
-    width: number;
+    width: number | undefined;
 }
 
 export interface ImageShapeProps extends BaseShape {

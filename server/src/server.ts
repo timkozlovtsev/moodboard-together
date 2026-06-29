@@ -2,7 +2,6 @@ import express, { Express } from 'express';
 import { ExpressPeerServer } from 'peer';
 import cors from 'cors';
 import { Server, Socket } from 'socket.io';
-import { randomUUID } from 'crypto';
 
 const app = express();
 app.use(cors());
@@ -30,7 +29,7 @@ const io = new Server(socketIoServer, {
   }
 });
 
-const rooms = new Map<string, { ownerId: string, socket: Socket, pendingPeers: Set<string> }>();
+const rooms = new Map<string, { ownerId: string, socket: Socket }>();
 
 io.on('connection', (socket) => {
   console.log('Client connected:', socket.id);
@@ -38,7 +37,7 @@ io.on('connection', (socket) => {
   socket.on('create_room', () => {
     const peerId = crypto.randomUUID();
     const roomCode = Math.floor(1000 + Math.random() * 9000).toString();
-    rooms.set(roomCode, { ownerId: peerId, socket: socket, pendingPeers: new Set() });
+    rooms.set(roomCode, { ownerId: peerId, socket: socket });
 
     socket.emit('room_created', { success: true, roomCode: roomCode, peerId: peerId });
   });
@@ -47,7 +46,6 @@ io.on('connection', (socket) => {
     const room = rooms.get(roomCode);
     const peerId = crypto.randomUUID();
     if (room) {
-      room.pendingPeers.add(peerId);
       socket.emit('room_found', { success: true, peerId: peerId});
       room.socket.emit('pending', { peerId: peerId });
     } else {

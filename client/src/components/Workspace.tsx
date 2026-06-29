@@ -5,6 +5,7 @@ import type { ShapeConfig, ToolType } from '../types';
 import { RoomControlPanel } from './RoomControlPanel';
 import { Toolbar } from './Toolbar';
 import { useEffect, useMemo, useState } from 'react';
+import { Button } from './ui/button';
 
 export const WorkSpace = () => {
   const peer = usePeer();
@@ -12,14 +13,32 @@ export const WorkSpace = () => {
 
   const [tool, setTool] = useState<ToolType>('select');
   const shapesMap = useMemo(() => doc.getMap<ShapeConfig>("map"), [doc]);
+  const shapesOrderArray = useMemo(() => doc.getArray<string>("order"), [doc]);
   const [shapes, setShapes] = useState<Record<string, ShapeConfig>>({});
+  const [shapesOrder, setShapesOrder] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const [showControlPanel, setShowControlPanel] = useState(false);
+
+  const [editingShapeId, editShape] = useState<string | null>(null);
+
+  const setEditingShapeId = (id: string | null) => {
+    editShape(prev => {
+      const prevShape = shapes[prev ?? ''];
+      if (prevShape?.type === 'text') {
+        if (!prevShape.text) {
+          handleDeleteShape(prev ?? '');
+        }
+      }
+      return id;
+    });
+  };
 
   useEffect(() => {
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Delete') {
         setSelectedIds(prev => {
-          prev.forEach(id => deleteShape(id));
+          prev.forEach(id => handleDeleteShape(id));
           return [];
         });
       }
@@ -27,18 +46,25 @@ export const WorkSpace = () => {
   }, [])
 
   useEffect(() => {
-    const nodesObserver = () => {
+    const shapesObserver = () => {
       setShapes(Object.fromEntries(shapesMap.entries()));
     }
 
-    nodesObserver();
+    const shapesOrderObserver = () => {
+      setShapesOrder(shapesOrderArray.toArray());
+    }
 
-    shapesMap.observe(nodesObserver);
+    shapesObserver();
+    shapesOrderObserver();
+
+    shapesMap.observe(shapesObserver);
+    shapesOrderArray.observe(shapesOrderObserver);
 
     return () => {
-      shapesMap.unobserve(nodesObserver);
+      shapesMap.unobserve(shapesObserver);
+      shapesOrderArray.unobserve(shapesOrderObserver);
     }
-  }, [shapesMap]);
+  }, [shapesMap, shapesOrderArray]);
 
   const onApprove = (peerId: string) => {
     if (peer.role !== 'owner') return;
@@ -48,6 +74,7 @@ export const WorkSpace = () => {
   const handleImageUpload = (base64: string, width: number, height: number): void => {
     const newId = crypto.randomUUID();
     const maxSize = 1000;
+    const aspect = width / height;
     const newImage: ShapeConfig = {
       type: 'image',
       x: 0,
@@ -55,17 +82,18 @@ export const WorkSpace = () => {
       scaleX: 1,
       scaleY: 1,
       width: Math.min(maxSize, width),
-      height: Math.min(maxSize, height),
+      height: Math.min(maxSize / aspect, height),
       base64: base64,
       rotation: 0,
       draggable: true,
       keepAspect: true
     };
     shapesMap.set(newId, newImage);
+    shapesOrderArray.push([newId]);
     setTool('select');
   };
 
-  const createText = (text: string, x: number, y: number, width: number, scale: number) => {
+  const handleCreateText = (text: string, x: number, y: number, scale: number) => {
     const newId = crypto.randomUUID();
     const newText: ShapeConfig = {
       type: 'text',
@@ -73,7 +101,7 @@ export const WorkSpace = () => {
       y: y,
       scaleX: scale,
       scaleY: scale,
-      width: width,
+      width: undefined,
       text: text,
       fontSize: 60,
       rotation: 0,
@@ -81,15 +109,20 @@ export const WorkSpace = () => {
       keepAspect: true
     };
     shapesMap.set(newId, newText);
-    setTool('select');
+    shapesOrderArray.push([newId]);
+    return { id: newId, text: newText };
   }
 
-  const updateShape = (id: string, updatedShape: ShapeConfig) => {
-    shapesMap.set(id, updatedShape);
-  }
-
-  const deleteShape = (id: string) => {
+  const handleDeleteShape = (id: string) => {
     shapesMap.delete(id);
+    setShapesOrder(prev => prev.filter(p => p !== id));
+  }
+
+  const handleUpdateShape = (id: string, shape: ShapeConfig) => {
+    shapesMap.set(id, shape);
+    if (!shapesOrder.includes(id)) {
+      shapesOrderArray.push([id]);
+    }
   }
 
   const handleSelect = (mode: 'add' | 'toggle' | 'replace', ids: string[]) => {
@@ -109,15 +142,57 @@ export const WorkSpace = () => {
     }
   }
 
-  const handleDeselectAll = () => {
-    setSelectedIds([]);
-  }
-
-  const handlePerformTool = (stageState: StageState) => {
+  const handlePerformToolExternal = (stageState: StageState) => {
     switch (tool) {
       case 'text':
-        createText('example', stageState.mouseX, stageState.mouseY, 1000, 1 / stageState.scale);
+        const { id } = handleCreateText('', stageState.mouseX, stageState.mouseY, 1 / stageState.scale);
+        setEditingShapeId(id);
         setTool('select');
+    }
+  }
+
+  const setSelectedShapesOrder = (to: 'top' | 'bottom' | 'forward' | 'backward') => {
+    switch (to) {
+      case 'top':
+        setShapesOrder(prev =>
+          [...prev.filter(p => !selectedIds.includes(p)), ...prev.filter(p => selectedIds.includes(p))]
+        );
+        break;
+      case 'bottom':
+        setShapesOrder(prev =>
+          [...prev.filter(p => selectedIds.includes(p)), ...prev.filter(p => !selectedIds.includes(p))]
+        );
+        break;
+      case 'forward':
+        setShapesOrder(prev => {
+          const next = [...prev];
+          for (let i = next.length - 2; i >= 0; i--) {
+            const currentId = next[i];
+            const nextId = next[i + 1];
+
+            if (selectedIds.includes(currentId) && !selectedIds.includes(nextId)) {
+              next[i] = nextId;
+              next[i + 1] = currentId;
+            }
+          }
+          return next;
+        });
+        break;
+      case 'backward':
+        setShapesOrder(prev => {
+          const next = [...prev];
+          for (let i = 1; i < next.length; i++) {
+            const currentId = next[i];
+            const prevId = next[i - 1];
+
+            if (selectedIds.includes(currentId) && !selectedIds.includes(prevId)) {
+              next[i] = prevId;
+              next[i - 1] = currentId;
+            }
+          }
+          return next;
+        });
+        break;
     }
   }
 
@@ -128,33 +203,43 @@ export const WorkSpace = () => {
           width={window.innerWidth}
           height={window.innerHeight}
           tool={tool}
-          performTool={handlePerformTool}
+          performToolExternal={handlePerformToolExternal}
           shapes={shapes}
+          shapesOrder={shapesOrder}
+          updateShape={handleUpdateShape}
           selectedIds={selectedIds}
-          updateShape={updateShape}
           selectShapes={handleSelect}
-          deselectAll={handleDeselectAll}
+          editingShapeId={editingShapeId}
+          setEditingShapeId={setEditingShapeId}
         />
       </div>
-      <RoomControlPanel />
-      <Toolbar
-        currentTool={tool}
-        setTool={setTool}
-        onImageUpload={handleImageUpload}
-      />
-      {peer.role === 'owner' &&
-        <>
-          <p>Pending</p>
-          <div style={{ height: '200px', border: '1px solid #ccc', overflowY: 'auto', padding: '10px', marginBottom: '10px' }}>
-            {peer.pendingPeers.map(p => (
-              <div key={p.peerId}>
-                <div style={{ marginBottom: '5px' }}>{p.name || 'Unnamed'}</div>
-                <button onClick={() => onApprove(p.peerId)}>Approve</button>
-              </div>
-            ))}
-          </div>
-        </>
+      {showControlPanel &&
+        <RoomControlPanel
+          onPendingUserApprove={onApprove}
+          hide={() => setShowControlPanel(false)}
+        />
       }
+      <div className='grid grid-cols-[1fr_2fr_1fr] items-center p-4'>
+        <div>
+
+        </div>
+        <Toolbar
+          currentTool={tool}
+          setTool={setTool}
+          onImageUpload={handleImageUpload}
+          editingShape={editingShapeId ? shapesMap.get(editingShapeId) : undefined}
+          editingShapeId={editingShapeId ?? undefined}
+          updateShape={handleUpdateShape}
+          deleteShape={handleDeleteShape}
+          setSelectedShapesOrder={setSelectedShapesOrder}
+        />
+        <Button
+          className='cursor-pointer justify-self-end'
+          onClick={() => setShowControlPanel(prev => !prev)}
+        >
+          Поделиться
+        </Button>
+      </div>
     </>
   );
 };

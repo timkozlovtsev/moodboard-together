@@ -9,14 +9,13 @@ interface ShapeComponentProps<T> {
     id: string;
     shapeProps: T;
     isDraggable: boolean;
-    isEditing: boolean;
     onMouseDown: (e: KonvaEventObject<MouseEvent>) => void;
     onMouseUp: (e: KonvaEventObject<MouseEvent>) => void;
     onDblClick: (e: KonvaEventObject<MouseEvent>) => void;
     onChange: (updatedShape: ShapeConfig) => void;
 }
 
-export const RectShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<RectShapeProps>) => {
+export const RectShape = ({ id, shapeProps, isDraggable, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<RectShapeProps>) => {
     const shapeRef = useRef<Konva.Rect>(null);
 
     return (
@@ -52,7 +51,7 @@ export const RectShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown,
 }
 
 
-export const TextShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<TextShapeProps>) => {
+export const TextShape = ({ id, shapeProps, isDraggable, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<TextShapeProps>) => {
     const shapeRef = useRef<Konva.Text>(null);
 
     return (
@@ -84,7 +83,7 @@ export const TextShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown,
 }
 
 
-export const ImageShape = ({ id, shapeProps, isDraggable, isEditing, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<ImageShapeProps>) => {
+export const ImageShape = ({ id, shapeProps, isDraggable, onMouseDown, onMouseUp, onDblClick, onChange }: ShapeComponentProps<ImageShapeProps>) => {
     const shapeRef = useRef<Konva.Image>(null);
     const [image] = useImage(shapeProps.base64);
 

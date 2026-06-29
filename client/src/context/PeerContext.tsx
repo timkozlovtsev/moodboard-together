@@ -17,9 +17,9 @@ interface PeerContextType {
 }
 
 interface PeerActions {
-    createRoom: (username: string) => void;
-    closeRoom: () => void;
-    joinRoom: (username: string, targetRoomCode: string) => void;
+    updateUsername: (username: string) => void;
+    createRoom: () => void;
+    joinRoom: (targetRoomCode: string) => void;
     leaveRoom: () => void;
     sendMessage: (message: PeerMessage) => void;
     approvePendingPeer: (peerId: string) => void;
@@ -88,6 +88,13 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
     const peerRef = useRef<Peer>(null);
     const socketRef = useRef<Socket>(null);
 
+    useEffect(() => {
+        const intervalId = setInterval(() => {
+            removeClosedConnections();
+        }, 10000);
+        return () => clearInterval(intervalId);
+    }, [])
+
     const cleanup = () => {
         if (socketRef.current) {
             socketRef.current.disconnect();
@@ -97,14 +104,23 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
             peerRef.current.destroy();
             peerRef.current = null;
         }
-        setPeers([]);
+
+        setPeers(prev => {
+            prev.forEach(p => p.connection.close());
+            return [];
+        });
+        setSearchParams(prevParams => {
+            prevParams.delete('room');
+            return prevParams;
+        });
+        setRoomCode('');
         setStatus('disconnected');
     };
 
     useEffect(() => {
         const roomCodeParam = searchParams.get('room');
         if (roomCodeParam) {
-            actions.joinRoom('', roomCodeParam);
+            actions.joinRoom(roomCodeParam);
         }
         return () => cleanup();
     }, []);
@@ -114,6 +130,10 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
             actions.approvePendingPeer(pendingPeers[0].peerId);
         }
     }, [pendingPeers]);
+
+    const removeClosedConnections = () => {
+        setPeers(prev => prev.filter(p => p.connection.open));
+    }
 
     const guestDataHandler = (conn: DataConnection, data: PeerMessage) => {
 
@@ -172,6 +192,9 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
         });
 
         conn.on('close', () => {
+            if (stateRef.current?.role === 'guest') {
+                actions.leaveRoom();
+            }
             setPeers(prev => prev.filter(p => p.connection.connectionId !== conn.connectionId));
         });
 
@@ -182,12 +205,27 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
     };
 
     const actions = useMemo<PeerActions>(() => ({
-        createRoom: (username: string) => {
-            cleanup();
-            setStatus('connecting');
+        updateUsername: (username: string) => {
             if (username.trim()) {
                 setUsername(username);
+                stateRef.current.peers.forEach(p => {
+                    if (peerRef.current) {
+                        if (p.connection.open) {
+                            const helloMessage: PeerMessage = {
+                                sourcePeerId: peerRef.current.id,
+                                destinationPeerId: p.connection.peer,
+                                type: 'hello',
+                                name: username
+                            };
+                            p.connection.send(helloMessage);
+                        }
+                    }
+                });
             }
+        },
+        createRoom: () => {
+            cleanup();
+            setStatus('connecting');
             const socket = io(webSocketOptions.uri);
             socketRef.current = socket;
 
@@ -218,12 +256,12 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
 
                 peer.on('error', (err: any) => {
                     console.error('PeerJS Error:', err);
-                    setStatus('error');
+                    removeClosedConnections();
                 });
 
                 peer.on('close', () => {
                     setSearchParams(prevParams => {
-                        prevParams.delete('yourParamName');
+                        prevParams.delete('room');
                         return prevParams;
                     });
                 });
@@ -236,16 +274,9 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
             });
         },
 
-        closeRoom: () => {
-            cleanup();
-        },
-
-        joinRoom: (username: string, targetRoomCode: string) => {
+        joinRoom: (targetRoomCode: string) => {
             cleanup();
             setStatus('connecting');
-            if (username.trim()) {
-                setUsername(username);
-            }
             const socket = io(webSocketOptions.uri);
             socketRef.current = socket;
 
@@ -278,14 +309,11 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
 
                 peer.on('error', (err: any) => {
                     console.error('PeerJS Error:', err);
-                    setStatus('error');
+                    removeClosedConnections();
                 });
 
                 peer.on('close', () => {
-                    setSearchParams(prevParams => {
-                        prevParams.delete('yourParamName');
-                        return prevParams;
-                    });
+                    cleanup();
                 });
             });
         },
@@ -301,7 +329,6 @@ export const PeerProvider = ({ children }: { children: React.ReactNode }) => {
             }
             if (!message.sourcePeerId) {
                 if (!peerRef.current?.id) {
-                    console.error('peer is undefined');
                     return;
                 }
                 message.sourcePeerId = peerRef.current?.id;
