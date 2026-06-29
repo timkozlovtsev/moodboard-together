@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from "react";
 import Konva from "konva";
 import type { ShapeConfig, ToolType } from "../types";
 import { ImageShape, RectShape, TextShape } from './Shapes';
+import useImage from "use-image";
 
 export interface StageState {
     scale: number
@@ -25,6 +26,9 @@ interface BoardProps {
 }
 
 export const Board = ({ width, height, tool, performTool, shapes, selectedIds, updateShape, selectShapes, deselectAll }: BoardProps) => {
+const [bgImage] = useImage('src/assets/bg.png');
+    const bgImageScale = 1 / 2;
+
     const transformerRef = useRef<Konva.Transformer>(null);
     const stageRef = useRef<Konva.Stage>(null);
     const layerRef = useRef<Konva.Layer>(null);
@@ -264,6 +268,21 @@ export const Board = ({ width, height, tool, performTool, shapes, selectedIds, u
             onWheel={handleWheel}
             onMouseDown={handleStageMouseDown}
             onMouseMove={handleStageMouseMove}>
+            <Layer
+                listening={false}>
+                <Rect
+                    x={-stageState.x / stageState.scale}
+                    y={-stageState.y / stageState.scale}
+                    width={width / stageState.scale}
+                    height={height / stageState.scale}
+                    fillPatternImage={bgImage}
+                    fillPatternRepeat='repeat'
+                    fillPatternScaleX={bgImageScale}
+                    fillPatternScaleY={bgImageScale}
+                    fillPatternOffsetX={-stageState.x / stageState.scale / bgImageScale}
+                    fillPatternOffsetY={-stageState.y / stageState.scale / bgImageScale}
+                />
+            </Layer>
             <Layer
                 ref={layerRef}>
                 {Object.entries(shapes).map(([id, shape]) => {
